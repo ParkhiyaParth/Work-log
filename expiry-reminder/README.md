@@ -6,6 +6,7 @@ Run: `python3 -m http.server 8000` in this folder, open on the phone (camera nee
 ## Using it
 - **Scan** (any barcode or QR) opens the product. Known product: all its stock batches with quantity and expiry, expired/today in red. New product: enter the name.
 - **Add stock**: quantity, expiry date from the calendar (or +1 week / month / year buttons), then Add stock. Each batch keeps its own date.
+- **Photo**: take or choose a photo of the product in its sheet; it shows as a thumbnail in the lists (stored on the phone).
 - **+ New product** on the Products tab adds a product by hand; the barcode is optional.
 - A reminder fires at the end-of-day time (Settings) on the day a batch expires.
 - QR codes carrying data (JSON, URL params, GS1 `(17)` expiry, `key: value`) prefill name/expiry; plain barcodes just match the product.

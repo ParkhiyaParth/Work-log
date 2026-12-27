@@ -67,6 +67,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .brow.bad{background:var(--badbg);border-color:var(--bad)}
 .brow.warn{background:var(--warnbg);border-color:var(--warn)}
 .brow .nm{flex:1;min-width:0}.brow .nm b{display:block}
+.th{width:46px;height:46px;border-radius:10px;background:var(--bg);display:flex;align-items:center;justify-content:center;font-size:22px;flex:none;overflow:hidden}
+.th img{width:100%;height:100%;object-fit:cover}
+.pimg{width:100%;max-height:220px;object-fit:contain;border-radius:12px;background:var(--bg);margin-top:10px}
+.pbtns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.pbtns button{flex:1}
 .alert{background:var(--bad);color:#fff;border-radius:12px;padding:10px 12px;margin-top:12px;font-weight:700}
 .add{background:var(--bg);border-radius:16px;padding:4px 14px 16px;margin-top:18px;border:1px solid var(--line)}
 .add h3{margin:12px 0 0;font-size:17px}
@@ -127,6 +131,11 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <label>Product name</label><input id="pName" autocomplete="off" placeholder="e.g. Smirnoff Vodka 70cl">
     <label>Barcode (optional)</label>
     <div class="row"><input id="pCode" inputmode="numeric" autocomplete="off" placeholder="Scan or type"><button class="ghost" id="pScan" type="button">Scan</button></div>
+    <label>Photo of the product (optional)</label>
+    <img id="pImg" class="pimg" alt="Product photo" hidden>
+    <div class="pbtns"><button class="ghost" id="pTake" type="button">📷 Take photo</button><button class="ghost" id="pPick" type="button">🖼 Gallery</button><button class="ghost sm" id="pNoPhoto" type="button" hidden>Remove</button></div>
+    <input type="file" id="photoCam" accept="image/*" capture="environment" hidden>
+    <input type="file" id="photoGal" accept="image/*" hidden>
     <div id="pStock"></div>
     <div class="add">
       <h3 id="addTitle">Add stock</h3>
@@ -217,10 +226,40 @@ async function scheduleReminders() {
   } catch (e) { console.error(e); }
 }
 
+// ---- product photos: small JPEGs kept in IndexedDB on the phone
+const photos = new Map();
+let idbP = null;
+const idb = () => idbP || (idbP = new Promise(res => {
+  try { const rq = indexedDB.open('expiry-photos', 1); rq.onupgradeneeded = () => rq.result.createObjectStore('p'); rq.onsuccess = () => res(rq.result); rq.onerror = () => res(null); } catch (e) { res(null); }
+}));
+async function idbWrite(fn) {
+  const db = await idb(); if (!db) return;
+  return new Promise(res => { try { const tx = db.transaction('p', 'readwrite'); fn(tx.objectStore('p')); tx.oncomplete = tx.onerror = tx.onabort = () => res(); } catch (e) { res(); } });
+}
+async function loadPhotos() {
+  const db = await idb(); if (!db) return;
+  await new Promise(res => {
+    try {
+      const st = db.transaction('p').objectStore('p'), kr = st.getAllKeys(), vr = st.getAll();
+      st.transaction.oncomplete = () => { kr.result.forEach((k, i) => photos.set(k, vr.result[i])); res(); };
+      st.transaction.onerror = () => res();
+    } catch (e) { res(); }
+  });
+  render();
+}
+async function shrink(file) {
+  let bmp; try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { bmp = await createImageBitmap(file); }
+  const k = Math.min(1, 640 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.72);
+}
+const thumb = pid => `<span class="th">${photos.has(pid) ? `<img src="${photos.get(pid)}" alt="">` : '🍾'}</span>`;
+
 // ---- Today screen
 function row(b, opts = {}) {
   const p = prodOf(b.pid), d = daysLeft(b.expiry), l = lvl(d);
-  return `<div class="item ${l === 'ok' ? '' : l}" data-open="${b.pid}"><div class="nm"><b>${esc(p?.name || 'Product')}</b><span class="sub">${b.qty} unit${b.qty > 1 ? 's' : ''} · ${fmt(b.expiry)}</span></div>
+  return `<div class="item ${l === 'ok' ? '' : l}" data-open="${b.pid}">${thumb(b.pid)}<div class="nm"><b>${esc(p?.name || 'Product')}</b><span class="sub">${b.qty} unit${b.qty > 1 ? 's' : ''} · ${fmt(b.expiry)}</span></div>
     <span class="pill ${l}">${d < 0 ? `${-d}d ago` : d === 0 ? 'TODAY' : d + 'd'}</span>
     ${opts.remove ? `<button class="sm ghost" data-act="rm" data-id="${b.id}">Remove</button>` : ''}</div>`;
 }
@@ -253,7 +292,7 @@ function renderProducts() {
     const d = x.next ? daysLeft(x.next.expiry) : null;
     const status = x.alerts.length ? `<span class="pill bad">${x.alerts.reduce((s, b) => s + b.qty, 0)} EXPIRED/TODAY</span>`
       : x.next ? `<span class="pill ${lvl(d)}">${d}d</span>` : '<span class="pill ok">no stock</span>';
-    return `<div class="item ${x.alerts.length ? 'bad' : ''}" data-open="${x.p.id}"><div class="nm"><b>${esc(x.p.name)}</b><span class="sub">${x.total} in stock${x.next ? ' · next expiry ' + fmt(x.next.expiry) : ''}${x.p.barcode ? ' · ' + esc(x.p.barcode) : ''}</span></div>${status}</div>`;
+    return `<div class="item ${x.alerts.length ? 'bad' : ''}" data-open="${x.p.id}">${thumb(x.p.id)}<div class="nm"><b>${esc(x.p.name)}</b><span class="sub">${x.total} in stock${x.next ? ' · next expiry ' + fmt(x.next.expiry) : ''}${x.p.barcode ? ' · ' + esc(x.p.barcode) : ''}</span></div>${status}</div>`;
   }).join('') : `<div class="empty">${products.length ? 'No match.' : 'No products yet.'}</div>`;
 }
 
@@ -308,6 +347,22 @@ $('#exportBtn').onclick = () => {
 // ---- product sheet: shows all stock + expiry dates of one product, and adds new stock
 const dlg = $('#dProd');
 let cur = null; // product id, or null for a new product
+let curPhoto = null, photoDirty = false;
+function renderPhoto() {
+  $('#pImg').hidden = !curPhoto; if (curPhoto) $('#pImg').src = curPhoto;
+  $('#pTake').textContent = curPhoto ? '📷 Retake' : '📷 Take photo';
+  $('#pNoPhoto').hidden = !curPhoto;
+}
+async function takePhoto(file) {
+  if (!file) return;
+  try { curPhoto = await shrink(file); photoDirty = true; renderPhoto(); if ($('#pName').value.trim()) saveProduct(true); else toast('Photo added — enter the product name to keep it'); }
+  catch (e) { toast('Could not read that photo'); }
+}
+$('#pTake').onclick = () => $('#photoCam').click();
+$('#pPick').onclick = () => $('#photoGal').click();
+$('#photoCam').onchange = e => { const f = e.target.files[0]; e.target.value = ''; takePhoto(f); };
+$('#photoGal').onchange = e => { const f = e.target.files[0]; e.target.value = ''; takePhoto(f); };
+$('#pNoPhoto').onclick = () => { curPhoto = null; photoDirty = true; renderPhoto(); if (cur) saveProduct(true); };
 function renderStock() {
   const box = $('#pStock');
   if (!cur) { box.innerHTML = ''; return; }
@@ -351,6 +406,7 @@ function openProduct(pid, pre = {}) {
   $('#pTitle').textContent = p ? p.name : 'New product';
   $('#pName').value = p ? p.name : (pre.name || '');
   $('#pCode').value = p ? p.barcode || '' : (pre.barcode || '');
+  curPhoto = p ? photos.get(p.id) || null : null; photoDirty = false; renderPhoto();
   resetRows(pre.expiry || '');
   $('#addTitle').textContent = p ? 'Add new stock' : 'Add first stock';
   $('#pDel').style.display = p ? '' : 'none';
@@ -366,6 +422,11 @@ function saveProduct(quiet) {
   if (clash) { if (!quiet) toast(`That barcode is already used by "${clash.name}"`); return false; }
   if (cur) { const p = prodOf(cur); p.name = name; p.barcode = code; }
   else { const p = { id: uid(), name, barcode: code }; products.push(p); cur = p.id; }
+  if (photoDirty) {
+    const id = cur, data = curPhoto;
+    if (data) { photos.set(id, data); idbWrite(st => st.put(data, id)); } else { photos.delete(id); idbWrite(st => st.delete(id)); }
+    photoDirty = false;
+  }
   $('#pTitle').textContent = name; $('#addTitle').textContent = 'Add new stock'; $('#pDel').style.display = '';
   persist(); render();
   return true;
@@ -392,7 +453,7 @@ dlg.addEventListener('close', () => { document.body.appendChild($('#toast')); re
 $('#pName').onchange = () => saveProduct(true);
 $('#pCode').onchange = () => saveProduct(true);
 $('#pDel').onclick = e => arm(e.currentTarget, 'Delete product', () => {
-  batches = batches.filter(b => b.pid !== cur); products = products.filter(p => p.id !== cur); cur = null; persist(); dlg.close(); render(); toast('Product deleted');
+  const gone = cur; photos.delete(gone); idbWrite(st => st.delete(gone)); batches = batches.filter(b => b.pid !== cur); products = products.filter(p => p.id !== cur); cur = null; persist(); dlg.close(); render(); toast('Product deleted');
 });
 $('#newBtn').onclick = () => openProduct(null);
 // expiry quick-picks
@@ -512,7 +573,7 @@ function checkDigest() {
 }
 
 if ('serviceWorker' in navigator && !window.Capacitor) navigator.serviceWorker.register('sw.js').catch(() => {});
-render();
+render(); loadPhotos();
 if (LN()) LN().requestPermissions().then(scheduleReminders); else checkDigest();
 setInterval(() => { if (!LN()) checkDigest(); render(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (LN()) scheduleReminders(); else checkDigest(); render(); } });
