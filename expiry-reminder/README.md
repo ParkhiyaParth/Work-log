@@ -21,3 +21,8 @@ Settings (default 20:00) listing the products that expire that day. It fires eve
 rescheduled whenever stock changes. In a normal browser (PWA) it only fires while the app is open.
 
 Parser tests: `node test-parser.js`
+
+## Signing
+Builds are signed with the fixed key in `signing/debug.keystore` (or the `ANDROID_KEYSTORE_BASE64` secret if set), so every new
+build installs over the previous one **as long as it was signed with this key**. Builds 1-6 used a random key each, so the
+first build with this key needs the old app uninstalled once.

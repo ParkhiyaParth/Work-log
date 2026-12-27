@@ -57,7 +57,9 @@ jobs:
             mkdir -p ~/.android
             echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set - using a temporary key, updates will not install over older builds"
+            mkdir -p ~/.android
+            cp signing/debug.keystore ~/.android/debug.keystore
+            echo "Using the fixed key committed in expiry-reminder/signing"
           fi
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" android/app/build.gradle
       - run: npx cap sync android
